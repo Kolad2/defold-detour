@@ -13,10 +13,10 @@ These upstream files are unmodified. The upstream zlib license is preserved
 at `source/recastnavigation/License.txt` and in source headers. The
 packaged extension also carries the license in `include/recastnavigation-license.txt`.
 
-The root CMake project compiles all five modules into one static `recast`
+This extension's CMake project compiles all five modules into one static `recast`
 library. Build `detour_package` to copy the archive into `lib/<platform>/`
 and the original public headers into `include/`. See
-[the CMake/CLion workflow](../README.md#build-the-native-library-and-editor-plugin-with-clion).
+[the CMake/CLion workflow](BUILDING.md).
 CMake separately builds the integration files under `source/runtime` into
 `detour_runtime.lib` (`libdetour_runtime.a` on Android). That archive contains
 no upstream objects. Defold links both archives and compiles only the empty

@@ -1,11 +1,6 @@
 # The plugin links the very same recast target that is packaged for the game.
 # Only the JNI adapter is compiled here; upstream .cpp files are not listed again.
-set(defold_default "$ENV{DEFOLD_HOME}")
-if(NOT defold_default)
-    cmake_path(ABSOLUTE_PATH CMAKE_CURRENT_SOURCE_DIR NORMALIZE OUTPUT_VARIABLE project_root)
-    set(defold_default "${project_root}/../../Defold")
-endif()
-set(DETOUR_DEFOLD_DIR "${defold_default}" CACHE PATH "Installed Defold directory (config and packages)")
+# DefoldSDK.cmake has already resolved the shared Defold installation.
 if(NOT EXISTS "${DETOUR_DEFOLD_DIR}/config")
     message(FATAL_ERROR "Set DETOUR_DEFOLD_DIR to your installed Defold directory, or disable DETOUR_BUILD_EDITOR.")
 endif()
@@ -40,7 +35,7 @@ find_path(DETOUR_JNI_PLATFORM_INCLUDE_DIR jni_md.h HINTS "${DETOUR_JNI_INCLUDE_D
 cmake_path(GET DETOUR_JNI_INCLUDE_DIR PARENT_PATH jni_java_home)
 find_program(DETOUR_EDITOR_JAVA java.exe HINTS "${jni_java_home}/bin" NO_DEFAULT_PATH REQUIRED)
 
-set(DETOUR_ECJ_JAR "${CMAKE_CURRENT_SOURCE_DIR}/build/cmake-tools/ecj-3.43.0.jar"
+set(DETOUR_ECJ_JAR "${DETOUR_BUILD_CACHE_DIR}/cmake-tools/ecj-3.43.0.jar"
     CACHE FILEPATH "Eclipse Java compiler JAR (downloaded when missing)")
 set(ecj_sha256 c786468c65e906498e7e36ece4e0d04c6d3dd34c9a61b34a3a5b512801911a82)
 if(NOT EXISTS "${DETOUR_ECJ_JAR}")
@@ -57,7 +52,9 @@ if(NOT actual_ecj_sha256 STREQUAL ecj_sha256)
     message(FATAL_ERROR "DETOUR_ECJ_JAR must be the unmodified Eclipse compiler 3.43.0 JAR.")
 endif()
 
-add_library(navmesh_editor SHARED "${CMAKE_CURRENT_SOURCE_DIR}/detour/source/editor/navmesh_preview.cpp")
+add_library(navmesh_editor SHARED
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/editor/navmesh_preview.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/editor/navmesh_constructor.cpp")
 target_link_libraries(navmesh_editor PRIVATE recast)
 target_include_directories(navmesh_editor PRIVATE "${DETOUR_JNI_INCLUDE_DIR}" "${DETOUR_JNI_PLATFORM_INCLUDE_DIR}")
 target_compile_features(navmesh_editor PRIVATE cxx_std_11)
@@ -71,7 +68,7 @@ set_target_properties(navmesh_editor PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/editor/$<CONFIG>"
 )
 
-set(editor_sources_root "${CMAKE_CURRENT_SOURCE_DIR}/detour/source/editor")
+set(editor_sources_root "${CMAKE_CURRENT_SOURCE_DIR}/source/editor")
 file(GLOB_RECURSE editor_java_sources CONFIGURE_DEPENDS "${editor_sources_root}/*.java")
 set(editor_jar "${CMAKE_CURRENT_BINARY_DIR}/editor/$<CONFIG>/navmesh-editor.jar")
 add_custom_command(OUTPUT "${editor_jar}"
@@ -83,9 +80,9 @@ add_custom_command(OUTPUT "${editor_jar}"
         "-DEDITOR_JAR_TOOL=${editor_jar_tool}"
         "-DEDITOR_API=${editor_api}"
         "-DEDITOR_ECJ=${DETOUR_ECJ_JAR}"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BuildEditorJar.cmake"
+        -P "${CMAKE_CURRENT_LIST_DIR}/BuildEditorJar.cmake"
     DEPENDS ${editor_java_sources} "${editor_api}" "${DETOUR_ECJ_JAR}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BuildEditorJar.cmake"
+        "${CMAKE_CURRENT_LIST_DIR}/BuildEditorJar.cmake"
     COMMENT "Compiling editor/resource-builder Java code into navmesh-editor.jar"
     VERBATIM
 )

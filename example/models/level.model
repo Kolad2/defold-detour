@@ -1,0 +1,10 @@
+mesh: "/example/models/level.glb"
+name: "level"
+materials {
+  name: "Default"
+  material: "/example/materials/level.material"
+  textures {
+    sampler: "tex0"
+    texture: "/example/textures/texture.jpg"
+  }
+}

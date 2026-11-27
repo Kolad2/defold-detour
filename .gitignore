@@ -14,3 +14,4 @@ builtins
 /tools
 /CMakeUserPresets.json
 /cmake-build-*/
+/.build/

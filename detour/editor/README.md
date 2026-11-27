@@ -1,7 +1,67 @@
-# NavMesh editor component
+# NavMesh and NavMeshConstructor editor components
 
 Tested with Defold **1.14.1**, Windows x86-64. The extension lives in the
 project; no changes to the installed editor are needed.
+
+## Bake a model with NavMeshConstructor
+
+Open `example/navmesh_constructor.go` and select **constructor** in Outline.
+The component is embedded in the game object, so its settings and **Запечь**
+(Bake) button appear directly in Properties. The level and generated navigation
+surface appear together in Defold's normal scene viewport.
+
+1. Add **NavMeshConstructor** using **Add Component** on a game object.
+2. Set **Source** to a `.model` resource. The model supplies the geometry and
+   its materials; it can reference `.glb` or `.gltf`, including external buffers.
+3. Set **Output** to a project path ending in `.bin`, for example
+   `/assets/navigation/level.bin`.
+4. Adjust the Recast parameters. The preview updates after committing a value.
+5. Scroll to the bottom of Properties and press **Запечь**. This creates or
+   replaces only the specified `.bin`; changing parameters alone does not write it.
+6. Select that `.bin` in the **Source** of a normal NavMesh component/resource.
+
+Alternatively, create a `.navmeshconstructor` resource (see
+`example/level.navmeshconstructor`) and use **Add Component File**. Open that
+resource to edit its shared settings. An empty Output on a standalone resource
+saves a `.bin` beside it with the same base name. An embedded component requires
+an explicit Output, so multiple constructors on one game object can have distinct files.
+
+The bake uses Defold's imported, selected model geometry in its static/rest pose.
+Model node transforms, mirrored winding and the `.model` mesh selection are
+included. Game object/component transforms position the editor preview; the
+saved mesh stays in model-local coordinates. Give the consuming NavMesh the
+same game object/component transform. Animated deformation is not baked.
+
+All fifteen generator parameters are available: Cell Size/Height, Tile Size,
+Border Size, Max Slope, Walkable Height/Climb/Radius, Max Edge Length,
+Max Simplification Error, Min/Merge Region Size, Max Vertices Per Poly,
+Detail Sample Distance and Detail Sample Max Error. Tooltips explain units.
+Height and climb are in **vertical cells**; radius and edge length are in
+**horizontal cells**. Min/Merge Region Size are squared to obtain region area.
+Tile Size `0` builds a single mesh; a positive size builds tiles.
+
+The supplied `level.navmeshconstructor` and embedded `navmesh_constructor.go`
+are tuned for `level.model`: Cell Size/Height `0.1`, Walkable Climb `16`
+(1.6 model units), Walkable Radius `13` (1.3 units), Min Region Size `100`,
+Tile Size `0`, and Border Size `0`. The model's stair rises are about
+1.25–1.53 units; its lowest isolated boxes are about 3.35 units tall.
+This keeps both staircases connected and removes navigation from isolated
+box and pillar tops. Single-mesh baking lets the region filter see whole
+islands; tiled builds preserve regions that touch tile borders. Geometry
+intersecting the sloped bridge may still be reachable from that bridge.
+These are example-specific settings, not universal character dimensions.
+
+Preview Mode shows NavMesh, BV Tree, solid/walkable/compact heightfields,
+regions, distance field, raw/simplified contours, polygon mesh or detail mesh.
+Show Source, surface/edge toggles, color, opacity, height offset and X Ray affect
+display only. Very large intermediate previews fall back to the navigation
+surface with a message in Status. The binary remains a RecastDemo MSET v1 file,
+compatible with the existing NavMesh resource and Detour runtime.
+
+The baker and its preview run only in the editor. A constructor attached to a
+game object compiles to a tiny empty script component with no callbacks. Its
+source model, settings and native/Java/Clojure baking code are not added as
+runtime dependencies. The normal NavMesh resource embeds the baked data for the game.
 
 ## Use
 
@@ -66,6 +126,11 @@ DLL and JAR are not runtime dependencies of the exported game.
 ## Files and rebuilds
 
 - `editor/src/navmesh.clj`: resource registration, properties, scene rendering.
+- `editor/src/navmesh_constructor.clj`: constructor inspector, model scene geometry, preview and Bake button.
+- `editor/resources/templates/template.navmeshconstructor`: constructor defaults.
+- `source/editor/navmesh_constructor.cpp`: Recast generation and debug geometry, linked to the same core archive.
+- `source/editor/com/defold/navmesh/NavMeshConstructor.java`: short-lived JNI sessions and atomic `.bin` writing.
+- `source/editor/com/dynamo/bob/pipeline/NavMeshConstructorBuilder.java`: editor-only component's empty runtime placeholder.
 - `editor/resources/templates/template.navmesh`: defaults for new resources.
 - `source/editor/navmesh_preview.cpp`: JNI bridge to upstream Detour/DebugUtils.
 - `source/editor/com/defold/navmesh/NavMeshPreview.java`: loads the host library.
@@ -80,7 +145,7 @@ DLL and JAR are not runtime dependencies of the exported game.
 The root CMake project builds the unmodified upstream sources in
 `detour/source/recastnavigation` into a single static `recast` archive. The game
 package receives that archive, and the editor JNI DLL links the very same
-CMake target. Only `source/editor/navmesh_preview.cpp` is compiled for the DLL;
+CMake target. Only the editor's own JNI adapters are compiled for the DLL;
 there is no second compilation of upstream sources for the editor. The two
 processes still have separate copies of the statically linked machine code.
 
@@ -100,9 +165,12 @@ plugins use editor internals; check compatibility when upgrading Defold.
 
 ### Building from CLion
 
-Use the repository's **windows-release** or **windows-debug** CMake preset and
-build **detour_package**. See [setup and commands](../../README.md#build-the-native-library-and-editor-plugin-with-clion).
-The presets enable `DETOUR_BUILD_EDITOR` and use the **Visual Studio** toolchain.
+Open the parent project in CLion, select **windows-release** or **windows-debug**
+and build **detour_package**. When opening `detour` alone, create a local
+Release/Debug profile with the Visual Studio toolchain; no preset is required.
+See [setup, commands and copying the extension](../BUILDING.md).
+The root presets use the **Visual Studio** toolchain. `DETOUR_BUILD_EDITOR`
+defaults to enabled on Windows, including standalone builds.
 The DLL links the game's MSVC-ABI archive and uses the static release CRT
 (`/MT`) with `_ITERATOR_DEBUG_LEVEL=0`, matching the game library. MinGW is no
 longer used for this plugin build.
@@ -113,7 +181,7 @@ that JDK/JBR (`DETOUR_EDITOR_JAVA`). The latter needs `java.compiler`, which
 the trimmed editor runtime does not have. The pinned ECJ 3.43.0 compiler is
 downloaded into the ignored build cache when missing (`DETOUR_ECJ_JAR` can
 point to an existing copy). It reads the installed Defold API JAR and emits
-Java 21 classes. The Java archive contains only the three plugin classes, not
+Java 21 classes. The Java archive contains only the plugin classes, not
 ECJ or the editor API. No Java tools or JNI headers are needed by game users.
 
 Targets `navmesh_editor` and `navmesh_editor_java` can be built individually

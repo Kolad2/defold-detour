@@ -5,7 +5,7 @@ import java.io.File;
 /** Editor bridge to the unchanged upstream Detour/DebugUtils libraries. */
 public final class NavMeshPreview {
     private static boolean loaded;
-    private static synchronized void load() {
+    static synchronized void load() {
         if (loaded) return;
         String filename = System.mapLibraryName("navmesh_editor");
         for (String directory : System.getProperty("java.library.path").split(File.pathSeparator)) {
