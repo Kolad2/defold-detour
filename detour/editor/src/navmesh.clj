@@ -26,6 +26,7 @@
   {:source "" :color [0.0 0.75 0.95 1.0] :show-surface true :show-edges true
    :surface-opacity 0.22 :height-offset 0.03 :x-ray false})
 (def ^:private preview-class (delay (workspace/load-class! "com.defold.navmesh.NavMeshPreview")))
+(def ^:private resource-class (delay (workspace/load-class! "com.defold.navmesh.NavMeshResource")))
 (def ^:private color-shader shaders/basic-color-straight-alpha-local-space)
 
 (defn- read-config [_opts _owner readable]
@@ -120,13 +121,24 @@
                           "Color must contain four values between 0 and 1."))]
     (g/error-fatal _node-id :source message)))
 
-(defn- build-marker [resource _deps _user-data]
-  {:resource resource :content (.getBytes "NVP1" "UTF-8")})
+(defn- build-navmesh [resource deps {:keys [config source material xray-material]}]
+  (with-open [stream (io/input-stream source)]
+    {:resource resource
+     :content (clojure.lang.Reflector/invokeStaticMethod
+                ^Class @resource-class "compile"
+                (to-array [(.getBytes (json/write-str config) "UTF-8") (.readAllBytes stream)
+                           (resource/proj-path (get deps material))
+                           (resource/proj-path (get deps xray-material))]))}))
 
-(g/defnk produce-build-targets [_node-id resource own-build-errors source-sha256]
+(g/defnk produce-build-targets [_node-id resource own-build-errors source-sha256 source save-value
+                              material-build-targets xray-material-build-targets]
   (g/precluding-errors own-build-errors
     [(bt/with-content-hash {:node-id _node-id :resource (workspace/make-build-resource resource)
-                            :build-fn build-marker :user-data {:source-sha256 source-sha256}})]))
+                            :deps (concat material-build-targets xray-material-build-targets)
+                            :build-fn build-navmesh
+                            :user-data {:config save-value :source source :source-sha256 source-sha256
+                                        :material (:resource (first material-build-targets))
+                                        :xray-material (:resource (first xray-material-build-targets))}})]))
 
 (g/defnode NavMeshNode
   (inherits resource-node/ResourceNode)
@@ -144,8 +156,24 @@
   (property surface-opacity g/Num (default 0.22))
   (property height-offset g/Num (default 0.03))
   (property x-ray g/Bool (default false))
+  (property material resource/Resource
+    (value (gu/passthrough material-resource))
+    (set (fn [ctx self old new]
+           (project/resource-setter ctx self old new
+             [:resource :material-resource] [:build-targets :material-build-targets])))
+    (dynamic visible (g/constantly false)))
+  (property xray-material resource/Resource
+    (value (gu/passthrough xray-material-resource))
+    (set (fn [ctx self old new]
+           (project/resource-setter ctx self old new
+             [:resource :xray-material-resource] [:build-targets :xray-material-build-targets])))
+    (dynamic visible (g/constantly false)))
   (input source-resource resource/Resource)
   (input source-sha256 g/Str)
+  (input material-resource resource/Resource)
+  (input material-build-targets g/Any)
+  (input xray-material-resource resource/Resource)
+  (input xray-material-build-targets g/Any)
   (output geometry g/Any :cached produce-geometry)
   (output draw-data g/Any :cached produce-draw-data)
   (output aabb AABB :cached produce-aabb)
@@ -156,7 +184,9 @@
 
 (defn- load-navmesh [{:keys [resolve-resource-fn]} {:keys [node-id source-value owner-resource]}]
   (concat
-    [(g/set-property node-id :source (when (seq (:source source-value))
+    [(g/set-property node-id :material (resolve-resource-fn owner-resource "/detour/resources/navmesh.material"))
+     (g/set-property node-id :xray-material (resolve-resource-fn owner-resource "/detour/resources/navmesh_xray.material"))
+     (g/set-property node-id :source (when (seq (:source source-value))
                                      (resolve-resource-fn owner-resource (:source source-value))))]
     (for [key [:color :show-surface :show-edges :surface-opacity :height-offset :x-ray]]
       (g/set-property node-id key (get source-value key (get defaults key))))))

@@ -20,8 +20,9 @@ to a RecastDemo `.bin`, and add that resource as a component to a game object.
 - **Height Offset**: visual Y offset to avoid overlap with the floor; default 0.03.
 - **X Ray**: draw through the level geometry. Disabled by default.
 
-The preview follows its game object's and component's transforms. These are
-display transforms only: they do not transform the NavMesh loaded by game scripts.
+The preview and runtime debug rendering follow the game object and component
+transforms. Runtime path/crowd positions are converted between world and mesh
+coordinates; height offset affects display only.
 Changes to the source file refresh the preview when Defold synchronizes resources.
 Missing, truncated, and incompatible source files report errors on the component.
 
@@ -30,13 +31,34 @@ NavMesh through Detour and calls upstream `duDebugDrawNavMesh`. The editor draws
 its triangles and lines. Off-mesh connections are included in the line view;
 all lines use the selected tint rather than upstream's per-primitive colors.
 
-## Editor and runtime are separate
+## Runtime component
 
-This component is an **editor preview**, not a new navigation controller.
-Building it produces a four-byte `.navmeshc` marker. The marker component has
-no runtime drawing or update callbacks. The example continues to load the
-NavMesh and update the crowd through its existing Lua script. Source `.bin`
-files used by `sys.load_resource` still need `project.custom_resources` as before.
+Building produces an `NVM2` `.navmeshc` containing the complete source mesh,
+all display properties and material dependencies. The game component loads
+it through Detour and owns a query/filter/crowd for each component instance.
+The example no longer reads `/assets/navmesh.bin` from Lua or lists `/assets`
+under custom resources.
+
+```lua
+local query = detour.get("/navmesh_preview#navmesh")
+local path = query:find_path(start, finish)
+local crowd = query:create_crowd(1.0)
+query:set_debug_enabled(sys.get_engine_info().is_debug)
+local settings = query:get_debug_settings()
+```
+
+Debug rendering uses Color, Show Surface, Show Edges, Surface Opacity,
+Height Offset and X Ray from the component resource. The example render script
+calls `detour.debug` with its world camera. A custom renderer must initialize
+and draw this module's predicates and declare the two materials in its `.render`
+file; see `example/navmesh.render` and the main README. `render.draw_debug3d()`
+alone cannot draw this component's filled surfaces.
+
+Do not delete a component-owned query manually. The game object owns it and
+invalidates Lua handles on deletion or resource reload. Obtain a new query
+and recreate its crowd after hot reload. Separate components have separate
+crowds and filters. World positions follow component transforms; crowd sizes
+and speeds use local units, so unit scale is recommended.
 
 Both the editor build pipeline and Bob support `.navmesh`. The editor-only
 DLL and JAR are not runtime dependencies of the exported game.
@@ -47,10 +69,13 @@ DLL and JAR are not runtime dependencies of the exported game.
 - `editor/resources/templates/template.navmesh`: defaults for new resources.
 - `source/editor/navmesh_preview.cpp`: JNI bridge to upstream Detour/DebugUtils.
 - `source/editor/com/defold/navmesh/NavMeshPreview.java`: loads the host library.
+- `source/editor/com/defold/navmesh/NavMeshResource.java`: shared editor/Bob binary writer.
 - `source/editor/com/dynamo/bob/pipeline/NavMeshBuilder.java`: Bob resource builder.
 - `plugins/share/navmesh-editor.jar`: prebuilt Java plugin.
 - `plugins/lib/x86_64-win32/navmesh_editor.dll`: prebuilt Windows editor library.
-- `source/runtime/navmesh_preview_component.cpp`: runtime marker type.
+- `source/runtime/navmesh_component.cpp`: runtime resource, component and GPU debug rendering.
+- `source/runtime/navmesh_data.h`: compiled-resource and MSET validation/loader.
+- `debug.lua`, `resources/navmesh*.material`: render integration and materials.
 
 The root CMake project builds the unmodified upstream sources in
 `detour/source/recastnavigation` into a single static `recast` archive. The game
@@ -88,7 +113,7 @@ that JDK/JBR (`DETOUR_EDITOR_JAVA`). The latter needs `java.compiler`, which
 the trimmed editor runtime does not have. The pinned ECJ 3.43.0 compiler is
 downloaded into the ignored build cache when missing (`DETOUR_ECJ_JAR` can
 point to an existing copy). It reads the installed Defold API JAR and emits
-Java 21 classes. The Java archive contains only the two plugin classes, not
+Java 21 classes. The Java archive contains only the three plugin classes, not
 ECJ or the editor API. No Java tools or JNI headers are needed by game users.
 
 Targets `navmesh_editor` and `navmesh_editor_java` can be built individually
@@ -103,11 +128,10 @@ artifacts intact. Rebuild the Windows package for editor changes.
 dependencies and are not bundled as game resources by this example. In
 particular, the native JNI adapter is not part of `recast.lib` or `detour_runtime.lib`.
 The Java resource builder is required while compiling `.navmesh` resources;
-its output is the small `.navmeshc` marker, not Java code.
+its output is the `.navmeshc` containing mesh bytes and settings, not Java code.
 
 The native `.navmeshc` resource/component handler under `detour/source/runtime`
 does ship in the custom engine through `detour_runtime.lib` because collections
-reference that component. It has no
-editor rendering or JNI dependency. If runtime loading is later implemented
-in this component, that runtime loader must remain in the game; editor preview
-and resource compilation will still be separate concerns.
+reference that component. Its runtime loader and GPU renderer have no Java,
+Clojure or JNI dependency. The example archive includes `.navmeshc`, render
+materials/shaders and the Lua render helper, without the separate source `.bin`.

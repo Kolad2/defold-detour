@@ -10,28 +10,12 @@
 #include "DetourNavMeshQuery.h"
 #include "DetourCrowd.h"
 #include "navmesh_debug.h"
+#include "navmesh_runtime.h"
 #include <algorithm>
 #include <vector>
 
 using namespace dmVMath;
 using namespace std;
-
-static const int NAVMESHSET_MAGIC = 'M'<<24 | 'S'<<16 | 'E'<<8 | 'T'; //'MSET';
-static const int NAVMESHSET_VERSION = 1;
-
-struct NavMeshSetHeader
-{
-    int magic;
-    int version;
-    int numTiles;
-    dtNavMeshParams params;
-};
-
-struct NavMeshTileHeader
-{
-    dtTileRef tileRef;
-    int dataSize;
-};
 
 enum SamplePolyAreas
 {
@@ -56,66 +40,112 @@ enum SamplePolyFlags
 static const int MAX_POLYS = 256;
 static const int MAX_AGENTS = 128;
 
-struct NavMesh {
-    dtNavMesh* mesh;
-    dtNavMeshQuery* query;
-    dtQueryFilter* filter;
-    dtCrowd* crowd;
-};
-
 vector<NavMesh*> meshes;
 
 float polyPickExt[3] = {2, 4, 2};
 
-static int GetDebugLines(lua_State* L) {
-    const unsigned char flags = (unsigned char)luaL_optinteger(L, 2, 1);
-    const float offset = (float)luaL_optnumber(L, 3, 0.03);
+static unsigned next_mesh_id = 0;
+
+dmVMath::Matrix4 NavigationTransform(const NavMesh* mesh) {
+    return mesh->game_object ? dmGameObject::GetWorldMatrix(mesh->game_object) * mesh->local_transform
+                             : dmVMath::Matrix4::identity();
+}
+
+static NavMesh* CheckNavigation(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
     lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = static_cast<NavMesh*>(lua_touserdata(L, -1));
     lua_pop(L, 1);
-    if (find(meshes.begin(), meshes.end(), instance) == meshes.end())
-        return luaL_error(L, "NavMesh has been deleted or is invalid");
-    return PushNavMeshDebugLines(L, *instance->mesh, flags, offset);
+    lua_getfield(L, 1, "id");
+    unsigned id = (unsigned)lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    if (find(meshes.begin(), meshes.end(), instance) == meshes.end() || instance->id != id)
+        luaL_error(L, "NavMesh is no longer valid; get it again after deleting/reloading its component");
+    return instance;
+}
+
+static NavMesh* CheckCrowd(lua_State* L) {
+    NavMesh* instance = CheckNavigation(L);
+    if (!instance->crowd) luaL_error(L, "Create the NavMesh crowd before using this handle");
+    return instance;
+}
+
+static Vector3 ToLocal(const NavMesh* instance, const Vector3& p) {
+    return (inverse(NavigationTransform(instance)) * Point3(p)).getXYZ();
+}
+static Vector3 ToWorld(const NavMesh* instance, float x, float y, float z) {
+    return (NavigationTransform(instance) * Point3(x, y, z)).getXYZ();
+}
+
+static int GetDebugLines(lua_State* L) {
+    NavMesh* instance = CheckNavigation(L);
+    unsigned char flags = (unsigned char)luaL_optinteger(L, 2, 1);
+    float offset = (float)luaL_optnumber(L, 3, instance->settings ? instance->settings->offset : .03);
+    return PushNavMeshDebugLines(L, *instance->mesh, flags, offset, instance);
+}
+
+static int SetDebugEnabled(lua_State* L) {
+    NavMesh* instance = CheckNavigation(L);
+    if (!instance->settings) return luaL_error(L, "Native debug rendering requires a NavMesh component");
+    luaL_checktype(L, 2, LUA_TBOOLEAN);
+    instance->debug_enabled = lua_toboolean(L, 2) != 0;
+    return 0;
+}
+
+static int GetDebugSettings(lua_State* L) {
+    NavMesh* instance = CheckNavigation(L);
+    DetourExtension::DebugSettings defaults;
+    const DetourExtension::DebugSettings& s = instance->settings ? *instance->settings : defaults;
+    lua_newtable(L);
+    dmScript::PushVector4(L, Vector4(s.color[0], s.color[1], s.color[2], s.color[3])); lua_setfield(L, -2, "color");
+    lua_pushboolean(L, s.surface); lua_setfield(L, -2, "show_surface");
+    lua_pushboolean(L, s.edges); lua_setfield(L, -2, "show_edges");
+    lua_pushboolean(L, s.xray); lua_setfield(L, -2, "x_ray");
+    lua_pushnumber(L, s.opacity); lua_setfield(L, -2, "surface_opacity");
+    lua_pushnumber(L, s.offset); lua_setfield(L, -2, "height_offset");
+    return 1;
+}
+
+void DestroyNavigation(NavMesh* instance) {
+    if (!instance) return;
+    dtFreeCrowd(instance->crowd); dtFreeNavMeshQuery(instance->query);
+    if (instance->owns_mesh) dtFreeNavMesh(instance->mesh);
+    delete instance->filter;
+    meshes.erase(find(meshes.begin(), meshes.end(), instance));
+    delete instance;
 }
 
 static int Delete(lua_State* L) {
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
-
-    dtFreeNavMesh(instance->mesh);
-    dtFreeNavMeshQuery(instance->query);
-    dtFreeCrowd(instance->crowd);
-    
-    delete instance->filter;
-   
-    meshes.erase(find(meshes.begin(), meshes.end(), instance));
-    delete instance;
+    NavMesh* instance = CheckNavigation(L);
+    if (!instance->owns_mesh) return luaL_error(L, "The NavMesh component owns this query; delete the game object instead");
+    DestroyNavigation(instance);
     return 0;
 }
 
 static int FindPath(lua_State* L) {
     int count = lua_gettop(L);
     
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = CheckNavigation(L);
 
     Vector3* vs = dmScript::CheckVector3(L, 2);
     Vector3* vf = dmScript::CheckVector3(L, 3);
 
     int straightPathOptions = (count > 3) ? luaL_checknumber(L, 4) : 0;
 
-    float start[3] = {vs->getX(), vs->getY(), vs->getZ()};
-    float finish[3] = {vf->getX(), vf->getY(), vf->getZ()};
+    Vector3 local_start = ToLocal(instance, *vs), local_finish = ToLocal(instance, *vf);
+    float start[3] = {local_start.getX(), local_start.getY(), local_start.getZ()};
+    float finish[3] = {local_finish.getX(), local_finish.getY(), local_finish.getZ()};
 
-    dtPolyRef startRef;
-    dtPolyRef endRef;
+    dtPolyRef startRef = 0;
+    dtPolyRef endRef = 0;
     dtPolyRef polys[MAX_POLYS];
-    int npolys;
+    int npolys = 0;
 
     instance->query->findNearestPoly(start, polyPickExt, instance->filter, &startRef, 0);
     instance->query->findNearestPoly(finish, polyPickExt, instance->filter, &endRef, 0);
 
-    instance->query->findPath(startRef, endRef, start, finish, instance->filter, polys, &npolys, MAX_POLYS);
+    if (startRef && endRef)
+        instance->query->findPath(startRef, endRef, start, finish, instance->filter, polys, &npolys, MAX_POLYS);
 
     lua_newtable(L);
 
@@ -123,7 +153,7 @@ static int FindPath(lua_State* L) {
         float straightPath[MAX_POLYS * 3];
         unsigned char straightPathFlags[MAX_POLYS];
         dtPolyRef straightPathPolys[MAX_POLYS];
-        int nstraightPath;
+        int nstraightPath = 0;
 
         // In case of partial path, make sure the end point is clamped to the last polygon.
         float epos[3];
@@ -137,16 +167,16 @@ static int FindPath(lua_State* L) {
 
         if (nstraightPath) {
             for (int i = 0; i < nstraightPath; ++i) {
-                lua_pushnumber(L, i);
+                lua_pushnumber(L, i + 1);
                 lua_newtable(L);
                 lua_pushstring(L, "position");
                 int idx = i * 3;
-                dmScript::PushVector3(L, Vector3(straightPath[idx], straightPath[idx + 1], straightPath[idx + 2]));
+                dmScript::PushVector3(L, ToWorld(instance, straightPath[idx], straightPath[idx + 1], straightPath[idx + 2]));
                 lua_settable(L, -3);
 
                 lua_pushstring(L, "area");
-                unsigned char area;
-                instance->mesh->getPolyArea(straightPathPolys[i], &area);
+                unsigned char area = 0;
+                if (straightPathPolys[i]) instance->mesh->getPolyArea(straightPathPolys[i], &area);
                 lua_pushnumber(L, area);
                 lua_settable(L, -3);
 
@@ -173,21 +203,22 @@ static int FindPath(lua_State* L) {
 }
 
 static int SetAreaCost(lua_State* L) {
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = CheckNavigation(L);
 
+    luaL_checktype(L, 2, LUA_TTABLE);
+    if (lua_objlen(L, 2) > DT_MAX_AREAS) return luaL_error(L, "Too many area costs");
     for (int i = 0; i < lua_objlen(L, 2); i++) {
         lua_rawgeti(L, 2, i + 1);
         float cost = luaL_checknumber(L, -1);
         instance->filter->setAreaCost(i, cost);
+        lua_pop(L, 1);
     }
 
     return 0;
 }
 
 static int SetIncludeFlags(lua_State* L) {
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = CheckNavigation(L);
 
     unsigned short flags = luaL_checknumber(L, 2);
     instance->filter->setIncludeFlags(flags);
@@ -196,11 +227,11 @@ static int SetIncludeFlags(lua_State* L) {
 }
 
 static int AddAgent(lua_State* L) {
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = CheckCrowd(L);
     
     Vector3* p = dmScript::CheckVector3(L, 2);
-    float pos[3] = {p->getX(), p->getY(), p->getZ()};
+    Vector3 local = ToLocal(instance, *p);
+    float pos[3] = {local.getX(), local.getY(), local.getZ()};
 
     dtCrowdAgentParams ap;
     memset(&ap, 0, sizeof(ap));
@@ -223,8 +254,7 @@ static int AddAgent(lua_State* L) {
 }
 
 static int RemoveAgent(lua_State* L) {
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = CheckCrowd(L);
 
     int idx = lua_tonumber(L, 2);
     instance->crowd->removeAgent(idx);
@@ -234,16 +264,18 @@ static int RemoveAgent(lua_State* L) {
 
 static int SetTarget(lua_State* L) {
     int count = lua_gettop(L);
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = CheckCrowd(L);
 
     Vector3* p = dmScript::CheckVector3(L, 2);
-    float pos[3] = {p->getX(), p->getY(), p->getZ()};
+    Vector3 local = ToLocal(instance, *p);
+    float pos[3] = {local.getX(), local.getY(), local.getZ()};
 
     float targetPos[3];
-    dtPolyRef targetRef;
+    dtPolyRef targetRef = 0;
     
     instance->query->findNearestPoly(pos, polyPickExt, instance->filter, &targetRef, targetPos);
+
+    if (!targetRef) return luaL_error(L, "Crowd target is outside the NavMesh");
 
     if (count > 2) {
         int idx = lua_tonumber(L, 3);
@@ -262,8 +294,7 @@ static int SetTarget(lua_State* L) {
 
 static int ResetTarget(lua_State* L) {
     int count = lua_gettop(L);
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = CheckCrowd(L);
 
     if (count > 1) {
         int idx = lua_tonumber(L, 2);
@@ -279,8 +310,7 @@ static int ResetTarget(lua_State* L) {
 }
 
 static int Update(lua_State* L) {
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = CheckCrowd(L);
 
     // No crowd debug sampling is requested. Passing an uninitialized debug
     // struct can dereference a garbage obstacle-avoidance debug pointer.
@@ -297,11 +327,11 @@ static int Update(lua_State* L) {
         
         lua_newtable(L);
         lua_pushstring(L, "position");
-        dmScript::PushVector3(L, Vector3(ag->npos[0], ag->npos[1], ag->npos[2]));
+        dmScript::PushVector3(L, ToWorld(instance, ag->npos[0], ag->npos[1], ag->npos[2]));
         lua_settable(L, -3);
 
         lua_pushstring(L, "velocity");
-        dmScript::PushVector3(L, Vector3(ag->vel[0], ag->vel[1], ag->vel[2]));
+        dmScript::PushVector3(L, (NavigationTransform(instance) * Vector3(ag->vel[0], ag->vel[1], ag->vel[2])).getXYZ());
         lua_settable(L, -3);
 
         lua_pushstring(L, "state");
@@ -321,15 +351,15 @@ static int Update(lua_State* L) {
 }
 
 static int CreateCrowd(lua_State* L) {
-    lua_getfield(L, 1, "instance");
-    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    NavMesh* instance = CheckNavigation(L);
 
     float maxAgentRadius = luaL_checknumber(L, 2);
     if (instance->crowd == NULL) {
         instance->crowd = dtAllocCrowd();
     }
 
-    instance->crowd->init(MAX_AGENTS, maxAgentRadius, instance->mesh);
+    if (!instance->crowd || !instance->crowd->init(MAX_AGENTS, maxAgentRadius, instance->mesh))
+        return luaL_error(L, "Cannot initialize NavMesh crowd");
     // Make polygons with 'disabled' flag invalid.
     instance->crowd->getEditableFilter(0)->setExcludeFlags(SAMPLE_POLYFLAGS_DISABLED);
     // Setup local avoidance params to different qualities.
@@ -368,6 +398,7 @@ static int CreateCrowd(lua_State* L) {
 
     
     lua_newtable(L);
+    lua_pushnumber(L, instance->id); lua_setfield(L, -2, "id");
     lua_pushstring(L, "instance");
     lua_pushlightuserdata(L, instance);
     lua_settable(L, -3);
@@ -386,47 +417,16 @@ static int CreateCrowd(lua_State* L) {
     return 1;
 }
 
-static int Init(lua_State* L) {
-    const char* content = luaL_checkstring(L, 1);
-
-    NavMeshSetHeader* header = (NavMeshSetHeader*)&content[0];
-    content += sizeof(NavMeshSetHeader);
-    
-    if (header->magic != NAVMESHSET_MAGIC) {
-        dmLogInfo("wrong navigation mesh data file!");
-    }
-
-    dmLogInfo("nun tiles: %d", header->numTiles);
-
-    NavMesh* instance = new NavMesh;
-
-    instance->mesh = dtAllocNavMesh();
-    instance->mesh->init(&header->params);
-
-    // Read tiles.
-    for (int i = 0; i < header->numTiles; ++i)
-    {
-        NavMeshTileHeader* tileHeader = (NavMeshTileHeader*)content;
-        content += sizeof(NavMeshTileHeader);
-
-        dmLogInfo("tile ref: %d", tileHeader->tileRef);
-        dmLogInfo("size: %d", tileHeader->dataSize);
-
-        if (!tileHeader->tileRef || !tileHeader->dataSize) break;
-
-        unsigned char* data = (unsigned char*)dtAlloc(tileHeader->dataSize, DT_ALLOC_PERM);
-        if (!data) break;
-
-        memset(data, 0, tileHeader->dataSize);
-        memcpy(data, content, tileHeader->dataSize);
-        content += tileHeader->dataSize;
-       
-        instance->mesh->addTile(data, tileHeader->dataSize, DT_TILE_FREE_DATA, tileHeader->tileRef, 0);
-    }
-
+NavMesh* CreateNavigation(dtNavMesh* mesh, bool owns_mesh) {
+    NavMesh* instance = new NavMesh();
+    instance->mesh = mesh;
+    instance->owns_mesh = owns_mesh;
+    instance->local_transform = Matrix4::identity();
+    instance->id = ++next_mesh_id;
     instance->query = dtAllocNavMeshQuery();
-    instance->query->init(instance->mesh, 2048);
-
+    if (!instance->query || dtStatusFailed(instance->query->init(mesh, 2048))) {
+        dtFreeNavMeshQuery(instance->query); delete instance; return 0;
+    }
     dtQueryFilter* filter = new dtQueryFilter();
 
     filter->setAreaCost(SAMPLE_POLYAREA_GROUND, 1.0f);
@@ -444,7 +444,12 @@ static int Init(lua_State* L) {
 
     meshes.push_back(instance);
 
+    return instance;
+}
+
+int PushNavigation(lua_State* L, NavMesh* instance) {
     lua_newtable(L);
+    lua_pushnumber(L, instance->id); lua_setfield(L, -2, "id");
     lua_pushstring(L, "instance");
     lua_pushlightuserdata(L, instance);
     lua_settable(L, -3);
@@ -453,6 +458,8 @@ static int Init(lua_State* L) {
     {
         {"find_path", FindPath},
         {"get_debug_lines", GetDebugLines},
+        {"get_debug_settings", GetDebugSettings},
+        {"set_debug_enabled", SetDebugEnabled},
         {"set_area_cost", SetAreaCost},
         {"set_include_flags", SetIncludeFlags},
         {"create_crowd", CreateCrowd},
@@ -464,11 +471,31 @@ static int Init(lua_State* L) {
     return 1;
 }
 
+static int Get(lua_State* L) {
+    return PushNavigation(L, GetNavigationComponent(L, 1));
+}
+
+static int Init(lua_State* L) {
+    size_t size = 0;
+    const char* content = luaL_checklstring(L, 1, &size);
+    std::string error;
+    dtNavMesh* mesh = DetourExtension::LoadMesh(content, size, error);
+    if (!mesh) {
+        lua_pushfstring(L, "NavMesh: %s", error.c_str());
+        std::string().swap(error); // release C++ storage before Lua's longjmp
+        return lua_error(L);
+    }
+    NavMesh* instance = CreateNavigation(mesh, true);
+    if (!instance) { dtFreeNavMesh(mesh); return luaL_error(L, "Cannot allocate NavMesh query"); }
+    return PushNavigation(L, instance);
+}
+
 
 // Functions exposed to Lua
 static const luaL_reg Module_methods[] =
 {
     {"init", Init},
+    {"get", Get},
     {0, 0}
 };
 

@@ -34,7 +34,8 @@ Defold-specific code lives outside the upstream directory:
 
 - `source/runtime/detour.cpp`: Lua API, mesh loading, query and crowd integration.
 - `source/runtime/navmesh_debug.cpp` and `.h`: upstream `duDebugDraw` adapter.
-- `source/runtime/navmesh_preview_component.cpp`: runtime marker for the editor preview.
+- `source/runtime/navmesh_component.cpp`: component resource loading and runtime debug rendering.
+- `source/runtime/navmesh_data.h`: compiled-resource and MSET validation/loader.
 - `source/editor/navmesh_preview.cpp`: editor JNI adapter linked to the core archive.
 - `editor/` and Java files in `source/editor/`: Defold resource/editor integration.
 

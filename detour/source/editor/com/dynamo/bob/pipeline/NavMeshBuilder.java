@@ -8,10 +8,9 @@ import com.dynamo.bob.fs.IResource;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import com.defold.navmesh.NavMeshResource;
 
-/** The component is an editor preview. Its runtime marker has no update/render callbacks. */
+/** Embeds the source mesh and component settings in the game's resource. */
 @BuilderParams(name="NavMesh", inExts={".navmesh"}, outExt=".navmeshc")
 public class NavMeshBuilder extends Builder {
     @Override public Task create(IResource input) throws IOException, CompileExceptionError {
@@ -23,14 +22,18 @@ public class NavMeshBuilder extends Builder {
             throw new CompileExceptionError(input, 0, "NavMesh source must be a project /path/file.bin");
         IResource source = project.getResource(path);
         if (!source.exists()) throw new CompileExceptionError(input, 0, "NavMesh source not found: " + path);
-        return Task.newBuilder(this).setName(params.name()).addInput(input).addInput(source)
-            .addOutput(input.changeExt(params.outExt())).build();
+        Task.TaskBuilder task = Task.newBuilder(this).setName(params.name()).addInput(input).addInput(source)
+            .addOutput(input.changeExt(params.outExt()));
+        createSubTask(project.getResource("/detour/resources/navmesh.material"), task);
+        createSubTask(project.getResource("/detour/resources/navmesh_xray.material"), task);
+        return task.build();
     }
     @Override public void build(Task task) throws IOException, CompileExceptionError {
-        byte[] data = task.input(1).getContent();
-        ByteBuffer b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
-        if (data.length < 40 || b.getInt() != 0x4d534554 || b.getInt() != 1)
-            throw new CompileExceptionError(task.input(0), 0, "Expected RecastDemo MSET v1 NavMesh");
-        task.output(0).setContent(new byte[]{'N', 'V', 'P', '1'});
+        try {
+            task.output(0).setContent(NavMeshResource.compile(task.input(0).getContent(), task.input(1).getContent(),
+                "/detour/resources/navmesh.materialc", "/detour/resources/navmesh_xray.materialc"));
+        } catch (Exception e) {
+            throw new CompileExceptionError(task.input(0), 0, e.getMessage());
+        }
     }
 }

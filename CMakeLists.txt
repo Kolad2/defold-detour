@@ -56,7 +56,9 @@ add_library(detour_runtime STATIC
     detour/source/runtime/detour.cpp
     detour/source/runtime/navmesh_debug.cpp
     detour/source/runtime/navmesh_debug.h
-    detour/source/runtime/navmesh_preview_component.cpp
+    detour/source/runtime/navmesh_component.cpp
+    detour/source/runtime/navmesh_runtime.h
+    detour/source/runtime/navmesh_data.h
 )
 # Linking static targets supplies include directories and build ordering; it
 # does not merge recast's object files into detour_runtime's archive.

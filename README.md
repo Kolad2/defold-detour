@@ -4,7 +4,8 @@
 Contains the unmodified Recast Navigation v1.6.0 library modules: Recast,
 Detour, DetourCrowd, DetourTileCache and DebugUtils. See
 [detour/UPSTREAM.md](detour/UPSTREAM.md) for the pinned commit and layout.
-Idea is to use Recast Demo to build and test navigation mesh, import it into custom resources, then load and use inside Defold for path searching.
+Build a navigation mesh in Recast Demo, select its `.bin` in a NavMesh component,
+then obtain the component's query from Lua with `detour.get(component_url)`.
 
 [Online NavMesh Generator](https://navmesh.isaacmason.com/editor)
 
@@ -124,10 +125,9 @@ The core is compiled once per CMake profile, and both consumers use the same
 archive. Static linking places the required machine code into each executable
 or DLL; no second copy of the upstream sources is compiled for the editor.
 The JNI code, editor Java classes, and Clojure UI are not linked into the game.
-The `.navmesh` resource builder runs at build time; the game's native resource
-and component handler remains necessary to recognize `.navmeshc`. The current
-component is a marker; implementing resource loading in it would still require
-runtime C++ code, but would not require the editor DLL/JAR in the game.
+The `.navmesh` resource builder embeds the mesh and display settings in `.navmeshc`.
+The native game component owns the mesh, query and crowd and renders its debug
+geometry. No editor DLL/JAR is required by the running game.
 See [the editor instructions](detour/editor/README.md).
 
 ## Build and run from PyCharm (Windows)
@@ -162,40 +162,63 @@ It uses upstream Detour/DebugUtils directly and does not generate a `.buffer`.
 The prebuilt editor plugin is for Windows x86-64 / Defold 1.14.1. It is separate
 from the game's native extension build. See [editor setup and rebuild details](detour/editor/README.md).
 
-## Runtime NavMesh debug overlay
+## Use the component from Lua
 
-Build and run the example in Defold. The NavMesh wireframe is visible by
-default; press **F1** to hide or show it. Hold the **middle mouse button** and
+Add a NavMesh resource as a game object component and set its **Source**.
+Both editor and Bob compile the `.bin` into that component's `.navmeshc`, along
+with its color, surface/edge switches, opacity, height offset and X Ray.
+No `sys.load_resource` or `project.custom_resources` entry is needed for that mesh.
+
+```lua
+local query = detour.get("/navmesh_preview#navmesh")
+local path = query:find_path(start_position, finish_position)
+local crowd = query:create_crowd(1.0)
+query:set_debug_enabled(sys.get_engine_info().is_debug)
+local settings = query:get_debug_settings()
+```
+
+`detour.get` accepts a component URL in the caller's collection. It reuses the
+component's query/crowd instead of loading a second mesh. The component frees
+its data when its game object is deleted; do not call `query:delete()` on this
+handle. Handles are checked after component deletion or resource hot reload;
+after a reload obtain a new handle and recreate the crowd. Independent components
+have independent query filters and crowds, even when sharing a resource.
+
+Path input/output and crowd positions/velocities use world coordinates, including
+the game object's and component's transforms. Crowd radii, speeds and search
+extents use mesh-local units; prefer unit scale for navigation components.
+`height-offset` changes visualization only, never pathfinding coordinates.
+Standalone `detour.init(binary_data)` remains available for manually owned meshes.
+
+## Runtime NavMesh debug rendering
+
+The example enables debug rendering in debug builds; press **F1** to hide or
+show it. All display settings come from `example/level.navmesh`, matching the
+editor preview. X Ray off uses scene depth; X Ray on draws through geometry.
+Hold the **middle mouse button** and
 drag to orbit the camera around its initial ground-plane focus point. The
 distance stays fixed, and vertical rotation is limited to prevent flipping.
-Cyan triangle edges show the walkable
-surface, dark lines show polygon boundaries, and off-mesh links retain the
-upstream debug renderer's colors. The default Defold render script draws this
-overlay on top of the scene, so hidden parts can also be inspected.
 
 The geometry comes from upstream `duDebugDrawNavMesh` on the same loaded
 `dtNavMesh` used for pathfinding. It is not read from the level's visual model.
 
-```lua
-local lines = query:get_debug_lines() -- generate once for a static NavMesh
+The example uses `example/navmesh.render`, based on the default renderer with
+two additional NavMesh passes. For a custom renderer, require `detour.debug`,
+call `navmesh_debug.init(self)` in `init`, and call
+`navmesh_debug.draw(self, world_draw_options)` after opaque geometry while the
+world camera is active. This draws surfaces and edges with alpha blending,
+then the X Ray group without depth testing. Declare both
+`/detour/resources/navmesh.material` and `navmesh_xray.material` as materials
+in your `.render` file, as the example does, so Bob includes them and their
+shaders in the game archive. A default renderer without these passes will
+not draw the native component's debug geometry.
 
--- In update(), while the overlay is enabled:
-for _, line in ipairs(lines) do
-    msg.post("@render:", "draw_line", line)
-end
-```
-
-`query:get_debug_lines([flags [, y_offset]])` returns a 1-based array of
-`{start_point, end_point, color}` messages. `flags` are upstream
-`DrawNavMeshFlags` (default `1`, off-mesh connections); `y_offset` defaults
-to `0.03` world units for display only. Triangle edges use a fixed cyan color.
-Rebuild the cached lines after any NavMesh geometry changes. A custom render
-script must call `render.draw_debug3d()` with the game camera matrices.
-
-This overlay uses Defold debug drawing and is intended for debug builds.
-Large meshes may require increasing `graphics.max_debug_vertices` or limiting
-the displayed tiles. Recast generation and TileCache mutation still need
-additional Lua bindings before they can be called from game scripts.
+`query:get_debug_lines([flags [, y_offset]])` remains a low-level line-only
+alternative. For component handles it uses component color, Show Edges,
+Height Offset and world transform. It cannot draw filled surfaces or control
+depth testing; use the native rendering passes for all component properties.
+Recast generation and TileCache mutation still need additional Lua bindings
+before they can be called from game scripts.
 
 
 ![image](https://github.com/abadonna/defold-detour/blob/main/detour.gif)

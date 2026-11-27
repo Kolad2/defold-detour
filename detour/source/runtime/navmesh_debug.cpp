@@ -2,6 +2,7 @@
 #include "DebugDraw.h"
 #include "DetourDebugDraw.h"
 #include "navmesh_debug.h"
+#include "navmesh_runtime.h"
 
 namespace {
 // The upstream renderer emits filled triangles and boundary lines. Display the
@@ -9,8 +10,10 @@ namespace {
 // off-mesh connection arcs. All coordinates come from the live dtNavMesh.
 class LuaDebugDraw : public duDebugDraw {
 public:
-    LuaDebugDraw(lua_State* L, float offset)
+    LuaDebugDraw(lua_State* L, float offset, NavMesh* navigation)
         : m_L(L), m_Offset(offset), m_Primitive(DU_DRAW_LINES), m_Count(0), m_Lines(0) {
+        m_Navigation = navigation;
+        m_Transform = navigation ? NavigationTransform(navigation) : dmVMath::Matrix4::identity();
         lua_newtable(L);
         m_Table = lua_gettop(L);
     }
@@ -28,7 +31,7 @@ public:
     void vertex(float x, float y, float z, unsigned int color, float, float) { vertex(x, y, z, color); }
     void vertex(float x, float y, float z, unsigned int color) {
         if (m_Primitive == DU_DRAW_POINTS) return;
-        m_Vertices[m_Count] = dmVMath::Vector3(x, y + m_Offset, z);
+        m_Vertices[m_Count] = (m_Transform * dmVMath::Point3(x, y + m_Offset, z)).getXYZ();
         m_Colors[m_Count++] = color;
         const int needed = m_Primitive == DU_DRAW_LINES ? 2 : m_Primitive == DU_DRAW_TRIS ? 3 : 4;
         if (m_Count != needed) return;
@@ -50,14 +53,18 @@ private:
         lua_setfield(m_L, -2, "start_point");
         dmScript::PushVector3(m_L, m_Vertices[b]);
         lua_setfield(m_L, -2, "end_point");
-        dmScript::PushVector4(m_L, dmVMath::Vector4(
+        const DetourExtension::DebugSettings* settings = m_Navigation ? m_Navigation->settings : 0;
+        dmVMath::Vector4 rgba = settings ? dmVMath::Vector4(settings->color[0], settings->color[1], settings->color[2], settings->color[3]) : dmVMath::Vector4(
             (color & 255) / 255.0f, ((color >> 8) & 255) / 255.0f,
-            ((color >> 16) & 255) / 255.0f, ((color >> 24) & 255) / 255.0f));
+            ((color >> 16) & 255) / 255.0f, ((color >> 24) & 255) / 255.0f);
+        dmScript::PushVector4(m_L, rgba);
         lua_setfield(m_L, -2, "color");
         lua_rawseti(m_L, m_Table, ++m_Lines);
     }
 
     lua_State* m_L;
+    NavMesh* m_Navigation;
+    dmVMath::Matrix4 m_Transform;
     float m_Offset;
     duDebugDrawPrimitives m_Primitive;
     int m_Count;
@@ -68,8 +75,9 @@ private:
 };
 }
 
-int PushNavMeshDebugLines(lua_State* L, const dtNavMesh& mesh, unsigned char flags, float offset) {
-    LuaDebugDraw draw(L, offset);
+int PushNavMeshDebugLines(lua_State* L, const dtNavMesh& mesh, unsigned char flags, float offset, NavMesh* navigation) {
+    if (navigation && navigation->settings && !navigation->settings->edges) { lua_newtable(L); return 1; }
+    LuaDebugDraw draw(L, offset, navigation);
     duDebugDrawNavMesh(&draw, mesh, flags);
     return 1;
 }
