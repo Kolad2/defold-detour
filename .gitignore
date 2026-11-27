@@ -12,3 +12,5 @@ builtins
 /.idea
 .run
 /tools
+/CMakeUserPresets.json
+/cmake-build-*/

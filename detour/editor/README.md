@@ -52,11 +52,13 @@ DLL and JAR are not runtime dependencies of the exported game.
 - `plugins/lib/x86_64-win32/navmesh_editor.dll`: prebuilt Windows editor library.
 - `src/navmesh_preview_component.cpp`: runtime marker type.
 
-The same unmodified upstream source tree in `src/recastnavigation` is used by
-both builds. Its code is compiled separately into the game engine and the
-editor DLL, because they run in separate processes. Editing shared upstream
-source requires rebuilding both. Defold's game build does **not** automatically
-rebuild the files under `plugins`.
+The same unmodified upstream source tree in the repository's
+`external/recastnavigation` is used by both builds. Its code is compiled into
+the game's static `recast` library and separately into the editor DLL, because
+they run in separate processes. Editing shared upstream source requires
+rebuilding both. The root CMake `detour_package` target updates only the game
+library and headers. Defold's game build does **not** automatically rebuild
+the files under `plugins`.
 
 The supplied editor binary supports Windows x86-64. Other editor hosts need
 their own JNI library (`.so`/`.dylib`) built from the same adapter and upstream
@@ -71,10 +73,10 @@ Java API), and the installed Defold editor JAR. Compile these native sources:
 
 ```text
 pluginsrc/navmesh_preview.cpp
-src/recastnavigation/Detour/Source/*.cpp
-src/recastnavigation/DetourTileCache/Source/*.cpp
-src/recastnavigation/DebugUtils/Source/DebugDraw.cpp
-src/recastnavigation/DebugUtils/Source/DetourDebugDraw.cpp
+../external/recastnavigation/Detour/Source/*.cpp
+../external/recastnavigation/DetourTileCache/Source/*.cpp
+../external/recastnavigation/DebugUtils/Source/DebugDraw.cpp
+../external/recastnavigation/DebugUtils/Source/DetourDebugDraw.cpp
 ```
 
 Include the corresponding `Detour`, `DetourTileCache`, `DebugUtils`, and `Recast`

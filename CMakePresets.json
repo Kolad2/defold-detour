@@ -1,0 +1,42 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 24, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "windows-release",
+      "displayName": "Defold Windows x64 - Release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/cmake/${presetName}",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "environment": { "VSLANG": "1033" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" },
+      "vendor": { "jetbrains.com/clion": { "toolchain": "Visual Studio" } }
+    },
+    {
+      "name": "windows-debug",
+      "displayName": "Defold Windows x64 - Debug",
+      "inherits": "windows-release",
+      "binaryDir": "${sourceDir}/build/cmake/${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "android-arm64-release",
+      "displayName": "Defold Android arm64 - Release (NDK required)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/cmake/${presetName}",
+      "condition": { "type": "notEquals", "lhs": "$env{ANDROID_NDK_HOME}", "rhs": "" },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_TOOLCHAIN_FILE": "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-21",
+        "ANDROID_STL": "c++_static"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "windows-release", "configurePreset": "windows-release", "targets": ["detour_package"] },
+    { "name": "windows-debug", "configurePreset": "windows-debug", "targets": ["detour_package"] },
+    { "name": "android-arm64-release", "configurePreset": "android-arm64-release", "targets": ["detour_package"] }
+  ]
+}

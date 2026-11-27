@@ -8,6 +8,62 @@ Idea is to use Recast Demo to build and test navigation mesh, import it into cus
 
 [Online NavMesh Generator](https://navmesh.isaacmason.com/editor)
 
+## Build the native library with CLion
+
+Open this repository's root `CMakeLists.txt` in CLion. The CMake project builds
+all five upstream modules into one static library; Defold still builds the Lua
+bindings and runtime preview component from `detour/src`.
+
+On Windows:
+
+1. In **Settings > Build, Execution, Deployment > Toolchains**, create/select
+   a **Visual Studio** toolchain named **Visual Studio**, with architecture
+   **amd64**. Visual Studio Build Tools 2022 with C++ and a Windows SDK are
+   sufficient. The bundled MinGW toolchain is not compatible with the Windows
+   game library's MSVC ABI; CMake rejects it.
+2. Load the shared `CMakePresets.json` presets. Enable **windows-release** in
+   **Settings > Build, Execution, Deployment > CMake**. CLion also offers
+   **Load CMake Presets** through Find Action. The preset selects the toolchain
+   named **Visual Studio**.
+3. Select the **detour_package** target and **windows-release** profile, then
+   use **Build** (`Ctrl+F9`). This builds and publishes
+   `detour/lib/x86_64-win32/recast.lib`, the headers in `detour/include`, and
+   the upstream license. The **recast** target alone builds only the archive
+   in the CMake build directory.
+4. Build/run the example in Defold or with the PyCharm launcher below.
+
+Use **windows-debug** for unoptimized library code. Both Windows profiles use
+the release DLL CRT (`/MD`) and `_ITERATOR_DEBUG_LEVEL=0`, compatible with the
+Defold Windows MSVC ABI. Debug and Release publish to the same extension path:
+the last `detour_package` build is the version used by Defold. Do not publish
+two profiles simultaneously. Intermediate files stay in `build/cmake/`.
+
+From an **x64 Native Tools Command Prompt for VS 2022**, with CMake and Ninja
+on PATH, the equivalent commands are:
+
+```text
+cmake --preset windows-release
+cmake --build --preset windows-release
+```
+
+For Android arm64, install an Android NDK compatible with your Defold version,
+set `ANDROID_NDK_HOME` to its directory, and reload presets. The
+**android-arm64-release** profile then becomes available and produces
+`detour/lib/arm64-android/librecast.a` through the same **detour_package** target.
+This profile uses the NDK toolchain, `arm64-v8a`, API 21, and position-independent
+code. It requires CMake/Ninja and the NDK on the build host; the Windows compiler
+cannot build the Android archive. Windows x64 is the supplied prebuilt platform;
+build the archive for any additional target before bundling it in Defold.
+
+The original sources and module CMake files remain unchanged in
+`external/recastnavigation`. Packaged headers are copies: edit upstream sources
+there, then build **detour_package** again. Commit the updated archive and
+headers together so users of the extension can build games without CMake.
+Only the `detour` folder is exported through Defold's `library.include_dirs`.
+Changing a packaged library requires relinking the custom Defold engine.
+The editor's DLL/JAR are separate artifacts; rebuilding them is described in
+[the editor instructions](detour/editor/README.md).
+
 ## Build and run from PyCharm (Windows)
 
 Open the project folder in PyCharm and select **Defold Build & Run** in the
@@ -19,6 +75,8 @@ builds a debug version in `build/pycharm`, and launches the native-extension
 engine produced by Bob. The Defold editor does not need to be open. Close
 the game window to finish the run; build errors appear in PyCharm's console.
 The first native-extension build requires access to Defold's build service.
+Build **detour_package** first after changing Recast/Detour: this launcher
+consumes the packaged library and does not invoke CMake.
 
 The default installation is `../../Defold` relative to this project. For a
 different location, set `DEFOLD_HOME` or pass `-DefoldDirectory` to the script:
