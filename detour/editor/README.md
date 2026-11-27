@@ -1,6 +1,6 @@
 # NavMesh editor component
 
-Tested with Defold **1.14.0**, Windows x86-64. The extension lives in the
+Tested with Defold **1.14.1**, Windows x86-64. The extension lives in the
 project; no changes to the installed editor are needed.
 
 ## Use
@@ -45,22 +45,25 @@ DLL and JAR are not runtime dependencies of the exported game.
 
 - `editor/src/navmesh.clj`: resource registration, properties, scene rendering.
 - `editor/resources/templates/template.navmesh`: defaults for new resources.
-- `pluginsrc/navmesh_preview.cpp`: JNI bridge to upstream Detour/DebugUtils.
-- `pluginsrc/com/defold/navmesh/NavMeshPreview.java`: loads the host library.
-- `pluginsrc/com/dynamo/bob/pipeline/NavMeshBuilder.java`: Bob resource builder.
+- `source/editor/navmesh_preview.cpp`: JNI bridge to upstream Detour/DebugUtils.
+- `source/editor/com/defold/navmesh/NavMeshPreview.java`: loads the host library.
+- `source/editor/com/dynamo/bob/pipeline/NavMeshBuilder.java`: Bob resource builder.
 - `plugins/share/navmesh-editor.jar`: prebuilt Java plugin.
 - `plugins/lib/x86_64-win32/navmesh_editor.dll`: prebuilt Windows editor library.
-- `src/navmesh_preview_component.cpp`: runtime marker type.
+- `source/runtime/navmesh_preview_component.cpp`: runtime marker type.
 
 The root CMake project builds the unmodified upstream sources in
-`external/recastnavigation` into a single static `recast` archive. The game
+`detour/source/recastnavigation` into a single static `recast` archive. The game
 package receives that archive, and the editor JNI DLL links the very same
-CMake target. Only `pluginsrc/navmesh_preview.cpp` is compiled for the DLL;
+CMake target. Only `source/editor/navmesh_preview.cpp` is compiled for the DLL;
 there is no second compilation of upstream sources for the editor. The two
 processes still have separate copies of the statically linked machine code.
 
-On Windows, `detour_package` builds and publishes the core library, headers,
-JNI DLL, and Java JAR together. Clojure UI code stays as source, loaded by the
+On Windows, `detour_package` builds and publishes the core library, separate
+`detour_runtime.lib`, headers, JNI DLL, and Java JAR together. The runtime
+archive contains the Lua API and game resource/component code, compiled
+against the installed Defold SDK; it contains neither upstream nor JNI objects.
+Clojure UI code stays as source, loaded by the
 editor. Defold's own Build does **not** invoke CMake, so run `detour_package`
 after editing native or Java code.
 
@@ -98,12 +101,13 @@ artifacts intact. Rebuild the Windows package for editor changes.
 `plugins/lib/.../navmesh_editor.dll`, `plugins/share/navmesh-editor.jar`, and
 `editor/src/navmesh.clj` are editor/build-time artifacts. They are not runtime
 dependencies and are not bundled as game resources by this example. In
-particular, the native JNI adapter is not part of `recast.lib` or `detour/src`.
+particular, the native JNI adapter is not part of `recast.lib` or `detour_runtime.lib`.
 The Java resource builder is required while compiling `.navmesh` resources;
 its output is the small `.navmeshc` marker, not Java code.
 
-The native `.navmeshc` resource/component handler under `detour/src` does ship
-in the custom engine because collections reference that component. It has no
+The native `.navmeshc` resource/component handler under `detour/source/runtime`
+does ship in the custom engine through `detour_runtime.lib` because collections
+reference that component. It has no
 editor rendering or JNI dependency. If runtime loading is later implemented
 in this component, that runtime loader must remain in the game; editor preview
 and resource compilation will still be separate concerns.

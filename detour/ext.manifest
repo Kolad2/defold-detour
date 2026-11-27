@@ -4,6 +4,6 @@ platforms:
     common:
         context:
             symbols: ["NavMeshPreviewResource", "NavMeshPreviewComponent"]
-            libs: ["recast"]
+            libs: ["detour_runtime", "recast"]
             includes:
                 - "upload/detour/include"

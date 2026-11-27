@@ -4,10 +4,9 @@ project(defold_detour VERSION 1.6.0 LANGUAGES CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(DETOUR_EXTENSION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/detour" CACHE PATH
     "Defold extension directory receiving the library and public headers")
-set(RECAST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/external/recastnavigation")
+set(RECAST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/detour/source/recastnavigation")
 
-# Compile the upstream modules into one archive. The Defold bindings remain in
-# detour/src and are compiled by Defold, not by this CMake project.
+# This archive contains only unmodified upstream modules, never Defold/JNI code.
 set(RECAST_MODULES Recast Detour DetourCrowd DetourTileCache DebugUtils)
 set(RECAST_SOURCES)
 set(RECAST_INCLUDE_DIRS)
@@ -50,12 +49,46 @@ else()
     target_compile_options(recast PRIVATE -fno-exceptions -fno-rtti -fvisibility=hidden)
 endif()
 
+include(cmake/DefoldSDK.cmake)
+add_library(detour_runtime STATIC
+    detour/source/runtime/detour.cpp
+    detour/source/runtime/navmesh_debug.cpp
+    detour/source/runtime/navmesh_debug.h
+    detour/source/runtime/navmesh_preview_component.cpp
+)
+# Linking static targets supplies include directories and build ordering; it
+# does not merge recast's object files into detour_runtime's archive.
+target_link_libraries(detour_runtime PRIVATE recast)
+target_include_directories(detour_runtime SYSTEM PRIVATE ${DETOUR_SDK_INCLUDE_DIRS})
+target_compile_features(detour_runtime PRIVATE cxx_std_11)
+set_target_properties(detour_runtime PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_EXTENSIONS OFF
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+    MSVC_RUNTIME_LIBRARY MultiThreadedDLL
+)
+if(MSVC)
+    target_compile_definitions(detour_runtime PRIVATE DM_PLATFORM_WINDOWS DLIB_LOG_DOMAIN="DETOUR"
+        _CRT_SECURE_NO_WARNINGS _ITERATOR_DEBUG_LEVEL=0 NOMINMAX WINVER=0x0600)
+    # Defold 1.14.1's NDEBUG logging macros use GNU named variadic arguments.
+    # Keep SDK assertions/logging enabled for MSVC without patching SDK headers.
+    # Release still uses /O2 and /MD; the pure upstream target is unaffected.
+    target_compile_options(detour_runtime PRIVATE /W3 /GR- /EHsc /UNDEBUG)
+else()
+    target_compile_definitions(detour_runtime PRIVATE DM_PLATFORM_ANDROID)
+    target_compile_options(detour_runtime PRIVATE -fno-exceptions -fno-rtti -fvisibility=hidden)
+endif()
+
+# Extender rejects an extension without sources. Build its empty translation
+# unit here too, while Defold compiles only this placeholder before final linking.
+add_library(detour_extension OBJECT detour/src/extension.cpp)
+
 set(editor_default OFF)
 if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
     set(editor_default ON)
 endif()
 option(DETOUR_BUILD_EDITOR "Build the host editor JNI DLL and Java plugin" ${editor_default})
-set(package_dependencies recast)
+set(package_dependencies recast detour_runtime detour_extension)
 set(package_editor_arguments)
 if(DETOUR_BUILD_EDITOR)
     if(NOT DETOUR_PLATFORM STREQUAL "x86_64-win32")
@@ -75,12 +108,14 @@ add_custom_target(detour_package ALL
     COMMAND "${CMAKE_COMMAND}"
         "-DRECAST_ROOT=${RECAST_ROOT}"
         "-DRECAST_ARCHIVE=$<TARGET_FILE:recast>"
+        "-DRUNTIME_ARCHIVE=$<TARGET_FILE:detour_runtime>"
+        "-DDETOUR_SDK_SHA=${detour_sdk_sha}"
         "-DDETOUR_EXTENSION_DIR=${DETOUR_EXTENSION_DIR}"
         "-DDETOUR_PLATFORM=${DETOUR_PLATFORM}"
         ${package_editor_arguments}
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackageDetour.cmake"
     DEPENDS ${package_dependencies}
-    COMMENT "Publishing Detour library, headers and enabled editor artifacts"
+    COMMENT "Publishing separate core/runtime libraries, headers and enabled editor artifacts"
     VERBATIM
 )
 

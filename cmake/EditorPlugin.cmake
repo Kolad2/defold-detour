@@ -57,7 +57,7 @@ if(NOT actual_ecj_sha256 STREQUAL ecj_sha256)
     message(FATAL_ERROR "DETOUR_ECJ_JAR must be the unmodified Eclipse compiler 3.43.0 JAR.")
 endif()
 
-add_library(navmesh_editor SHARED "${CMAKE_CURRENT_SOURCE_DIR}/detour/pluginsrc/navmesh_preview.cpp")
+add_library(navmesh_editor SHARED "${CMAKE_CURRENT_SOURCE_DIR}/detour/source/editor/navmesh_preview.cpp")
 target_link_libraries(navmesh_editor PRIVATE recast)
 target_include_directories(navmesh_editor PRIVATE "${DETOUR_JNI_INCLUDE_DIR}" "${DETOUR_JNI_PLATFORM_INCLUDE_DIR}")
 target_compile_features(navmesh_editor PRIVATE cxx_std_11)
@@ -71,7 +71,7 @@ set_target_properties(navmesh_editor PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/editor/$<CONFIG>"
 )
 
-set(editor_sources_root "${CMAKE_CURRENT_SOURCE_DIR}/detour/pluginsrc")
+set(editor_sources_root "${CMAKE_CURRENT_SOURCE_DIR}/detour/source/editor")
 file(GLOB_RECURSE editor_java_sources CONFIGURE_DEPENDS "${editor_sources_root}/*.java")
 set(editor_jar "${CMAKE_CURRENT_BINARY_DIR}/editor/$<CONFIG>/navmesh-editor.jar")
 add_custom_command(OUTPUT "${editor_jar}"
