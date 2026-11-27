@@ -8,11 +8,12 @@ Idea is to use Recast Demo to build and test navigation mesh, import it into cus
 
 [Online NavMesh Generator](https://navmesh.isaacmason.com/editor)
 
-## Build the native library with CLion
+## Build the native library and editor plugin with CLion
 
 Open this repository's root `CMakeLists.txt` in CLion. The CMake project builds
-all five upstream modules into one static library; Defold still builds the Lua
-bindings and runtime preview component from `detour/src`.
+all five upstream modules into one static library and links the editor JNI DLL
+against that same target. It also builds the Java plugin JAR. Defold still
+builds the Lua bindings and runtime component from `detour/src`.
 
 On Windows:
 
@@ -27,14 +28,30 @@ On Windows:
    named **Visual Studio**.
 3. Select the **detour_package** target and **windows-release** profile, then
    use **Build** (`Ctrl+F9`). This builds and publishes
-   `detour/lib/x86_64-win32/recast.lib`, the headers in `detour/include`, and
-   the upstream license. The **recast** target alone builds only the archive
-   in the CMake build directory.
-4. Build/run the example in Defold or with the PyCharm launcher below.
+   `detour/lib/x86_64-win32/recast.lib`, the headers in `detour/include`,
+   the upstream license, `detour/plugins/lib/x86_64-win32/navmesh_editor.dll`,
+   and `detour/plugins/share/navmesh-editor.jar`.
+4. Restart Defold after replacing a loaded editor DLL/JAR, then build/run the
+   example in Defold or with the PyCharm launcher below.
+
+The Windows presets enable `DETOUR_BUILD_EDITOR`. The installed Defold is found
+through `DEFOLD_HOME`, or `../../Defold`; override `DETOUR_DEFOLD_DIR` if needed.
+JNI headers and a Java runtime are found in the installed CLion's JBR, or in
+`JAVA_HOME` / `DETOUR_JNI_HOME` (JDK/JBR 21+). The first configure downloads the
+pinned Eclipse Java compiler 3.43.0 into ignored `build/cmake-tools`; for offline
+builds, set `DETOUR_ECJ_JAR` to an existing copy. Its SHA-256 is verified. The
+compiler reads the installed editor's Java API and emits Java 21 classes.
+Build tools and editor dependencies are not packaged into the game.
+
+The **recast** target builds only the core archive. **navmesh_editor** builds
+the JNI DLL using that archive, and **navmesh_editor_java** builds the JAR.
+The default **detour_package** target builds and publishes all three. To
+explicitly build only the game library, configure with `DETOUR_BUILD_EDITOR=OFF`.
 
 Use **windows-debug** for unoptimized library code. Both Windows profiles use
 the release DLL CRT (`/MD`) and `_ITERATOR_DEBUG_LEVEL=0`, compatible with the
-Defold Windows MSVC ABI. Debug and Release publish to the same extension path:
+Defold Windows MSVC ABI. The JNI DLL uses the same CRT and requires the x64
+MSVC runtime on the editor host. Debug and Release publish to the same paths:
 the last `detour_package` build is the version used by Defold. Do not publish
 two profiles simultaneously. Intermediate files stay in `build/cmake/`.
 
@@ -50,19 +67,29 @@ For Android arm64, install an Android NDK compatible with your Defold version,
 set `ANDROID_NDK_HOME` to its directory, and reload presets. The
 **android-arm64-release** profile then becomes available and produces
 `detour/lib/arm64-android/librecast.a` through the same **detour_package** target.
-This profile uses the NDK toolchain, `arm64-v8a`, API 21, and position-independent
-code. It requires CMake/Ninja and the NDK on the build host; the Windows compiler
+This profile disables the host editor build and uses the NDK toolchain,
+`arm64-v8a`, API 21, and position-independent code. Build the Windows profile
+for the editor plugin, then the Android profile for the game library.
+It requires CMake/Ninja and the NDK on the build host; the Windows compiler
 cannot build the Android archive. Windows x64 is the supplied prebuilt platform;
 build the archive for any additional target before bundling it in Defold.
 
 The original sources and module CMake files remain unchanged in
 `external/recastnavigation`. Packaged headers are copies: edit upstream sources
 there, then build **detour_package** again. Commit the updated archive and
-headers together so users of the extension can build games without CMake.
+headers and editor artifacts together so users of the extension can build
+games without CMake.
 Only the `detour` folder is exported through Defold's `library.include_dirs`.
 Changing a packaged library requires relinking the custom Defold engine.
-The editor's DLL/JAR are separate artifacts; rebuilding them is described in
-[the editor instructions](detour/editor/README.md).
+The core is compiled once per CMake profile, and both consumers use the same
+archive. Static linking places the required machine code into each executable
+or DLL; no second copy of the upstream sources is compiled for the editor.
+The JNI code, editor Java classes, and Clojure UI are not linked into the game.
+The `.navmesh` resource builder runs at build time; the game's native resource
+and component handler remains necessary to recognize `.navmeshc`. The current
+component is a marker; implementing resource loading in it would still require
+runtime C++ code, but would not require the editor DLL/JAR in the game.
+See [the editor instructions](detour/editor/README.md).
 
 ## Build and run from PyCharm (Windows)
 

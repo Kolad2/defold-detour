@@ -52,13 +52,17 @@ DLL and JAR are not runtime dependencies of the exported game.
 - `plugins/lib/x86_64-win32/navmesh_editor.dll`: prebuilt Windows editor library.
 - `src/navmesh_preview_component.cpp`: runtime marker type.
 
-The same unmodified upstream source tree in the repository's
-`external/recastnavigation` is used by both builds. Its code is compiled into
-the game's static `recast` library and separately into the editor DLL, because
-they run in separate processes. Editing shared upstream source requires
-rebuilding both. The root CMake `detour_package` target updates only the game
-library and headers. Defold's game build does **not** automatically rebuild
-the files under `plugins`.
+The root CMake project builds the unmodified upstream sources in
+`external/recastnavigation` into a single static `recast` archive. The game
+package receives that archive, and the editor JNI DLL links the very same
+CMake target. Only `pluginsrc/navmesh_preview.cpp` is compiled for the DLL;
+there is no second compilation of upstream sources for the editor. The two
+processes still have separate copies of the statically linked machine code.
+
+On Windows, `detour_package` builds and publishes the core library, headers,
+JNI DLL, and Java JAR together. Clojure UI code stays as source, loaded by the
+editor. Defold's own Build does **not** invoke CMake, so run `detour_package`
+after editing native or Java code.
 
 The supplied editor binary supports Windows x86-64. Other editor hosts need
 their own JNI library (`.so`/`.dylib`) built from the same adapter and upstream
@@ -66,31 +70,40 @@ sources. This host limitation does not limit the game's target platforms.
 Restart the editor after replacing a JAR or native editor library. Clojure
 plugins use editor internals; check compatibility when upgrading Defold.
 
-### Rebuilding the Windows editor plugin
+### Building from CLion
 
-Use a C++11 compiler with JNI headers, a full JDK 25+ (matching Defold 1.14's
-Java API), and the installed Defold editor JAR. Compile these native sources:
+Use the repository's **windows-release** or **windows-debug** CMake preset and
+build **detour_package**. See [setup and commands](../../README.md#build-the-native-library-and-editor-plugin-with-clion).
+The presets enable `DETOUR_BUILD_EDITOR` and use the **Visual Studio** toolchain.
+The DLL links the game's MSVC-ABI archive and uses `/MD` with
+`_ITERATOR_DEBUG_LEVEL=0`; the host needs the x64 MSVC runtime. MinGW is no
+longer used for this plugin build.
 
-```text
-pluginsrc/navmesh_preview.cpp
-../external/recastnavigation/Detour/Source/*.cpp
-../external/recastnavigation/DetourTileCache/Source/*.cpp
-../external/recastnavigation/DebugUtils/Source/DebugDraw.cpp
-../external/recastnavigation/DebugUtils/Source/DetourDebugDraw.cpp
-```
+CMake discovers the Defold installation (`DETOUR_DEFOLD_DIR`), JNI headers
+(`DETOUR_JNI_HOME`, or the installed CLion JBR), and a full Java runtime from
+that JDK/JBR (`DETOUR_EDITOR_JAVA`). The latter needs `java.compiler`, which
+the trimmed editor runtime does not have. The pinned ECJ 3.43.0 compiler is
+downloaded into the ignored build cache when missing (`DETOUR_ECJ_JAR` can
+point to an existing copy). It reads the installed Defold API JAR and emits
+Java 21 classes. The Java archive contains only the two plugin classes, not
+ECJ or the editor API. No Java tools or JNI headers are needed by game users.
 
-Include the corresponding `Detour`, `DetourTileCache`, `DebugUtils`, and `Recast`
-`Include` directories, plus the JDK's `include` and `include/win32` directories.
-Produce `plugins/lib/x86_64-win32/navmesh_editor.dll`. The supplied binary uses
-MinGW with `-std=c++11 -O2 -shared -static -static-libgcc -static-libstdc++`, so
-the editor does not need the compiler's runtime DLLs on PATH.
+Targets `navmesh_editor` and `navmesh_editor_java` can be built individually
+for development, but `detour_package` publishes the results to `plugins`.
+Android presets disable the host plugin build and leave the Windows plugin
+artifacts intact. Rebuild the Windows package for editor changes.
 
-Compile both Java files with `javac --release 21 -cp <defold-editor.jar> -d <classes>`
-and package the `com` directory using `jar --create --file plugins/share/navmesh-editor.jar -C <classes> com`.
-The plugin itself uses Java 21 bytecode; a recent compiler is needed to read the
-Java 25 Bob classes. Eclipse ECJ 3.43 with `-21 -proc:none` is an alternative
-compiler (and was used for the supplied JAR).
+### What reaches the game
 
-The local build helper used for this checkout is
-`D:\Defold\sandbox\build-navmesh-editor.ps1`; all temporary build/test scripts
-and compiler downloads are kept in that sandbox.
+`plugins/lib/.../navmesh_editor.dll`, `plugins/share/navmesh-editor.jar`, and
+`editor/src/navmesh.clj` are editor/build-time artifacts. They are not runtime
+dependencies and are not bundled as game resources by this example. In
+particular, the native JNI adapter is not part of `recast.lib` or `detour/src`.
+The Java resource builder is required while compiling `.navmesh` resources;
+its output is the small `.navmeshc` marker, not Java code.
+
+The native `.navmeshc` resource/component handler under `detour/src` does ship
+in the custom engine because collections reference that component. It has no
+editor rendering or JNI dependency. If runtime loading is later implemented
+in this component, that runtime loader must remain in the game; editor preview
+and resource compilation will still be separate concerns.

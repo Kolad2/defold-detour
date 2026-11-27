@@ -50,6 +50,25 @@ else()
     target_compile_options(recast PRIVATE -fno-exceptions -fno-rtti -fvisibility=hidden)
 endif()
 
+set(editor_default OFF)
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+    set(editor_default ON)
+endif()
+option(DETOUR_BUILD_EDITOR "Build the host editor JNI DLL and Java plugin" ${editor_default})
+set(package_dependencies recast)
+set(package_editor_arguments)
+if(DETOUR_BUILD_EDITOR)
+    if(NOT DETOUR_PLATFORM STREQUAL "x86_64-win32")
+        message(FATAL_ERROR "Build the editor plugin with a Windows host preset, not an Android toolchain.")
+    endif()
+    include(cmake/EditorPlugin.cmake)
+    list(APPEND package_dependencies navmesh_editor navmesh_editor_java)
+    list(APPEND package_editor_arguments
+        "-DEDITOR_DLL=$<TARGET_FILE:navmesh_editor>"
+        "-DEDITOR_JAR=${editor_jar}"
+    )
+endif()
+
 # Always stage with copy-if-different: rebuilding after changing a public header
 # or switching profiles refreshes the extension even when the archive is cached.
 add_custom_target(detour_package ALL
@@ -58,9 +77,10 @@ add_custom_target(detour_package ALL
         "-DRECAST_ARCHIVE=$<TARGET_FILE:recast>"
         "-DDETOUR_EXTENSION_DIR=${DETOUR_EXTENSION_DIR}"
         "-DDETOUR_PLATFORM=${DETOUR_PLATFORM}"
+        ${package_editor_arguments}
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackageDetour.cmake"
-    DEPENDS recast
-    COMMENT "Publishing Recast/Detour library and headers for ${DETOUR_PLATFORM}"
+    DEPENDS ${package_dependencies}
+    COMMENT "Publishing Detour library, headers and enabled editor artifacts"
     VERBATIM
 )
 

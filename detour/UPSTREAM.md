@@ -16,7 +16,7 @@ packaged extension also carries the license in `include/recastnavigation-license
 The root CMake project compiles all five modules into one static `recast`
 library. Build `detour_package` to copy the archive into `lib/<platform>/`
 and the original public headers into `include/`. See
-[the CMake/CLion workflow](../README.md#build-the-native-library-with-clion).
+[the CMake/CLion workflow](../README.md#build-the-native-library-and-editor-plugin-with-clion).
 Defold compiles only its integration files under `src` and links the packaged
 library. Upstream `.cpp` files are outside the extension's `src` tree so they
 cannot be compiled twice. Keep packaged headers and libraries in sync.
@@ -33,9 +33,12 @@ Defold-specific code lives outside the upstream directory:
 - `pluginsrc/navmesh_preview.cpp`: editor JNI adapter using the same upstream sources.
 - `editor/` and Java files in `pluginsrc/`: Defold resource/editor integration.
 
-The prebuilt editor library in `plugins/lib/x86_64-win32` is a separate build
-of the same upstream sources, not a second source tree. See `editor/README.md`
-for its host-platform requirements and rebuild procedure.
+The editor library in `plugins/lib/x86_64-win32` compiles only the JNI adapter
+and links the same CMake `recast` archive that is packaged for the game. Upstream
+sources are compiled once per CMake profile, with no duplicate source list for
+the editor. The editor and game use separate binaries and processes; static
+linking places the required machine code in each consumer. Java/Clojure editor
+code is not linked into the game. See `editor/README.md` for host requirements.
 
 The new modules are available to C++ code; their complete APIs are not
 automatically exposed to Lua. Existing query/crowd methods remain available,
@@ -44,5 +47,6 @@ with `get_debug_lines` added for runtime visualization.
 When updating, replace all five modules from the same upstream release in
 `external/recastnavigation`, update the commit here, rebuild `detour_package`
 for each supported platform, and check the example's existing `assets/navmesh.bin`
-before accepting the update. Rebuild the separate editor DLL as well.
+before accepting the update. The Windows package target rebuilds the editor
+DLL and JAR as needed; Android packaging updates only the Android game library.
 Do not patch upstream files for Defold integration.

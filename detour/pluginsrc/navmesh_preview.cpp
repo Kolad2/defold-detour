@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cmath>
 #include <memory>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -106,10 +107,11 @@ public:
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_com_defold_navmesh_NavMeshPreview_readNative(JNIEnv* env, jclass, jbyteArray input) {
     try {
-        const size_t size = env->GetArrayLength(input);
+        const jsize input_length = env->GetArrayLength(input);
+        const size_t size = static_cast<size_t>(input_length);
         require(size >= sizeof(SetHeader) && size <= 256 * 1024 * 1024, "Invalid NavMesh file size");
         std::vector<unsigned char> bytes(size);
-        env->GetByteArrayRegion(input, 0, size, reinterpret_cast<jbyte*>(bytes.data()));
+        env->GetByteArrayRegion(input, 0, input_length, reinterpret_cast<jbyte*>(bytes.data()));
         if (env->ExceptionCheck()) return nullptr;
         SetHeader h; std::memcpy(&h, bytes.data(), sizeof(h));
         require(h.magic == ('M'<<24|'S'<<16|'E'<<8|'T') && h.version == 1,
@@ -139,9 +141,12 @@ Java_com_defold_navmesh_NavMeshPreview_readNative(JNIEnv* env, jclass, jbyteArra
         if (!result) return nullptr;
         const std::vector<float>* arrays[] = {&draw.triangles, &draw.lines};
         for (int i = 0; i < 2; ++i) {
-            jfloatArray values = env->NewFloatArray(arrays[i]->size());
+            require(arrays[i]->size() <= static_cast<size_t>(std::numeric_limits<jsize>::max()),
+                    "NavMesh debug array is too large for Java");
+            const jsize count = static_cast<jsize>(arrays[i]->size());
+            jfloatArray values = env->NewFloatArray(count);
             if (!values) return nullptr;
-            env->SetFloatArrayRegion(values, 0, arrays[i]->size(), arrays[i]->data());
+            env->SetFloatArrayRegion(values, 0, count, arrays[i]->data());
             env->SetObjectArrayElement(result, i, values); env->DeleteLocalRef(values);
         }
         return result;
