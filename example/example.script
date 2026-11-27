@@ -9,6 +9,13 @@ local OPTIMIZE_TOPO = 16
 function init(self)
 	local data = sys.load_resource("/assets/navmesh.bin")
 	local query = detour.init(data) -- different agents may require different navmeshes
+	self.query = query
+	self.navmesh_visible = true
+	-- Static mesh: obtain DebugUtils geometry once, submit cached lines each frame.
+	self.navmesh_lines = query:get_debug_lines()
+	assert(#self.navmesh_lines > 0, "NavMesh debug geometry is empty")
+	print("NavMesh debug: " .. #self.navmesh_lines .. " lines; F1 toggles the overlay")
+	msg.post(".", "acquire_input_focus")
 
 	--query:set_area_cost({1, 10, 1, 1, 2, 1.5}) -- ground, water, road, door, grass, jump
 	--query:set_include_flags(0x01) -- walk, etc - see SamplePolyFlags in detour.cpp
@@ -79,6 +86,15 @@ function init(self)
 end
 
 function update(self, dt)
+	if self.navmesh_visible then
+		for _, line in ipairs(self.navmesh_lines) do
+			msg.post("@render:", "draw_line", line)
+		end
+	end
+	msg.post("@render:", "draw_text", {
+		text = "F1: NavMesh " .. (self.navmesh_visible and "ON" or "OFF"),
+		position = vmath.vector3(16, 20, 0)
+	})
 	if self.crowd then
 		local data = self.crowd:update(dt)
 		local forward = vmath.vector3(0,0,-1)
@@ -99,4 +115,16 @@ function update(self, dt)
 
 		end
 	end
+end
+
+function on_input(self, action_id, action)
+	if action_id == hash("toggle_navmesh") and action.pressed then
+		self.navmesh_visible = not self.navmesh_visible
+		return true
+	end
+end
+
+function final(self)
+	self.crowd = nil
+	if self.query then self.query:delete() end
 end

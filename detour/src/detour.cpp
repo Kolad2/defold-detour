@@ -9,6 +9,8 @@
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
 #include "DetourCrowd.h"
+#include "navmesh_debug.h"
+#include <algorithm>
 #include <vector>
 
 using namespace dmVMath;
@@ -64,6 +66,17 @@ struct NavMesh {
 vector<NavMesh*> meshes;
 
 float polyPickExt[3] = {2, 4, 2};
+
+static int GetDebugLines(lua_State* L) {
+    const unsigned char flags = (unsigned char)luaL_optinteger(L, 2, 1);
+    const float offset = (float)luaL_optnumber(L, 3, 0.03);
+    lua_getfield(L, 1, "instance");
+    NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
+    lua_pop(L, 1);
+    if (find(meshes.begin(), meshes.end(), instance) == meshes.end())
+        return luaL_error(L, "NavMesh has been deleted or is invalid");
+    return PushNavMeshDebugLines(L, *instance->mesh, flags, offset);
+}
 
 static int Delete(lua_State* L) {
     lua_getfield(L, 1, "instance");
@@ -269,8 +282,9 @@ static int Update(lua_State* L) {
     lua_getfield(L, 1, "instance");
     NavMesh* instance = (NavMesh*)lua_touserdata(L, -1);
 
-    dtCrowdAgentDebugInfo agentDebug;
-    instance->crowd->update(luaL_checknumber(L, 2), &agentDebug);
+    // No crowd debug sampling is requested. Passing an uninitialized debug
+    // struct can dereference a garbage obstacle-avoidance debug pointer.
+    instance->crowd->update(luaL_checknumber(L, 2), NULL);
 
     lua_newtable(L);
     
@@ -438,6 +452,7 @@ static int Init(lua_State* L) {
     static const luaL_Reg f[] =
     {
         {"find_path", FindPath},
+        {"get_debug_lines", GetDebugLines},
         {"set_area_cost", SetAreaCost},
         {"set_include_flags", SetIncludeFlags},
         {"create_crowd", CreateCrowd},

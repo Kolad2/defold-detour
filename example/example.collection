@@ -1,4 +1,8 @@
 name: "main"
+instances {
+  id: "navmesh_preview"
+  prototype: "/example/navmesh_preview.go"
+}
 scale_along_z: 0
 embedded_instances {
   id: "level"
@@ -66,9 +70,9 @@ embedded_instances {
   "}\n"
   ""
   position {
-    x: -3.687534
+    x: 1.312466
     y: 9.088971
-    z: -8.220531
+    z: -10.220531
   }
 }
 embedded_instances {
@@ -93,9 +97,9 @@ embedded_instances {
   "}\n"
   ""
   position {
-    x: -15.0
-    y: 9.0
-    z: 4.376683
+    x: -1.0
+    y: 17.0
+    z: 11.376683
   }
 }
 embedded_instances {
