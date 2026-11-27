@@ -78,9 +78,11 @@ The default **detour_package** target builds and publishes all enabled outputs.
 To build only the game libraries, configure with `DETOUR_BUILD_EDITOR=OFF`.
 
 Use **windows-debug** for unoptimized library code. Both Windows profiles use
-the release DLL CRT (`/MD`) and `_ITERATOR_DEBUG_LEVEL=0`, compatible with the
-Defold Windows MSVC ABI. The JNI DLL uses the same CRT and requires the x64
-MSVC runtime on the editor host. The runtime integration keeps assertions and
+the static release CRT (`/MT`) and `_ITERATOR_DEBUG_LEVEL=0`, matching the
+engine's `MT_StaticRelease` ABI. The JNI DLL uses the same static CRT so it
+can link the exact same core archive. CMake checks the compiled game archives'
+CRT directives before publishing; `/MD` or `/MTd` archives are rejected.
+The runtime integration keeps assertions and
 SDK logging enabled even in Release: the current SDK's `NDEBUG` logging macros
 use GNU syntax unsupported by MSVC. Release code remains optimized; upstream
 sources and SDK headers are not patched. Debug and Release publish to the same paths:

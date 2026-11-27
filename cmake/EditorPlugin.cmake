@@ -64,7 +64,7 @@ target_compile_features(navmesh_editor PRIVATE cxx_std_11)
 target_compile_definitions(navmesh_editor PRIVATE _CRT_SECURE_NO_WARNINGS _ITERATOR_DEBUG_LEVEL=0)
 target_compile_options(navmesh_editor PRIVATE /W3 /EHsc /GR-)
 set_target_properties(navmesh_editor PROPERTIES
-    MSVC_RUNTIME_LIBRARY MultiThreadedDLL
+    MSVC_RUNTIME_LIBRARY MultiThreaded
     CXX_EXTENSIONS OFF
     PREFIX ""
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/editor/$<CONFIG>"

@@ -78,8 +78,8 @@ plugins use editor internals; check compatibility when upgrading Defold.
 Use the repository's **windows-release** or **windows-debug** CMake preset and
 build **detour_package**. See [setup and commands](../../README.md#build-the-native-library-and-editor-plugin-with-clion).
 The presets enable `DETOUR_BUILD_EDITOR` and use the **Visual Studio** toolchain.
-The DLL links the game's MSVC-ABI archive and uses `/MD` with
-`_ITERATOR_DEBUG_LEVEL=0`; the host needs the x64 MSVC runtime. MinGW is no
+The DLL links the game's MSVC-ABI archive and uses the static release CRT
+(`/MT`) with `_ITERATOR_DEBUG_LEVEL=0`, matching the game library. MinGW is no
 longer used for this plugin build.
 
 CMake discovers the Defold installation (`DETOUR_DEFOLD_DIR`), JNI headers

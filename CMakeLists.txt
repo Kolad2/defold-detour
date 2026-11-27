@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.24)
 project(defold_detour VERSION 1.6.0 LANGUAGES CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Match the engine's MT_StaticRelease ABI in every profile, including Debug.
+set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
 set(DETOUR_EXTENSION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/detour" CACHE PATH
     "Defold extension directory receiving the library and public headers")
 set(RECAST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/detour/source/recastnavigation")
@@ -39,8 +41,8 @@ set_target_properties(recast PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     CXX_EXTENSIONS OFF
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
-    # The engine uses the release CRT even for a debug-variant extension.
-    MSVC_RUNTIME_LIBRARY MultiThreadedDLL
+    # The engine uses the static release CRT even for a debug variant.
+    MSVC_RUNTIME_LIBRARY MultiThreaded
 )
 if(MSVC)
     target_compile_definitions(recast PRIVATE _CRT_SECURE_NO_WARNINGS _ITERATOR_DEBUG_LEVEL=0)
@@ -65,14 +67,14 @@ set_target_properties(detour_runtime PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     CXX_EXTENSIONS OFF
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
-    MSVC_RUNTIME_LIBRARY MultiThreadedDLL
+    MSVC_RUNTIME_LIBRARY MultiThreaded
 )
 if(MSVC)
     target_compile_definitions(detour_runtime PRIVATE DM_PLATFORM_WINDOWS DLIB_LOG_DOMAIN="DETOUR"
         _CRT_SECURE_NO_WARNINGS _ITERATOR_DEBUG_LEVEL=0 NOMINMAX WINVER=0x0600)
     # Defold 1.14.1's NDEBUG logging macros use GNU named variadic arguments.
     # Keep SDK assertions/logging enabled for MSVC without patching SDK headers.
-    # Release still uses /O2 and /MD; the pure upstream target is unaffected.
+    # Release still uses /O2 and /MT; the pure upstream target is unaffected.
     target_compile_options(detour_runtime PRIVATE /W3 /GR- /EHsc /UNDEBUG)
 else()
     target_compile_definitions(detour_runtime PRIVATE DM_PLATFORM_ANDROID)
@@ -90,6 +92,12 @@ endif()
 option(DETOUR_BUILD_EDITOR "Build the host editor JNI DLL and Java plugin" ${editor_default})
 set(package_dependencies recast detour_runtime detour_extension)
 set(package_editor_arguments)
+set(package_windows_arguments)
+if(MSVC)
+    cmake_path(GET CMAKE_LINKER PARENT_PATH linker_directory)
+    find_program(DETOUR_DUMPBIN dumpbin HINTS "${linker_directory}" REQUIRED)
+    list(APPEND package_windows_arguments "-DDETOUR_DUMPBIN=${DETOUR_DUMPBIN}")
+endif()
 if(DETOUR_BUILD_EDITOR)
     if(NOT DETOUR_PLATFORM STREQUAL "x86_64-win32")
         message(FATAL_ERROR "Build the editor plugin with a Windows host preset, not an Android toolchain.")
@@ -112,6 +120,7 @@ add_custom_target(detour_package ALL
         "-DDETOUR_SDK_SHA=${detour_sdk_sha}"
         "-DDETOUR_EXTENSION_DIR=${DETOUR_EXTENSION_DIR}"
         "-DDETOUR_PLATFORM=${DETOUR_PLATFORM}"
+        ${package_windows_arguments}
         ${package_editor_arguments}
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackageDetour.cmake"
     DEPENDS ${package_dependencies}
