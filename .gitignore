@@ -10,3 +10,5 @@ Thumbs.db
 .cproject
 builtins
 /.idea
+.run
+/tools

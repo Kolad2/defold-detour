@@ -2,6 +2,10 @@ mouse_trigger {
   input: MOUSE_BUTTON_1
   action: "touch"
 }
+mouse_trigger {
+  input: MOUSE_BUTTON_3
+  action: "orbit_camera"
+}
 key_trigger {
   input: KEY_F1
   action: "toggle_navmesh"

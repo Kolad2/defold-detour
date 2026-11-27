@@ -8,6 +8,26 @@ Idea is to use Recast Demo to build and test navigation mesh, import it into cus
 
 [Online NavMesh Generator](https://navmesh.isaacmason.com/editor)
 
+## Build and run from PyCharm (Windows)
+
+Open the project folder in PyCharm and select **Defold Build & Run** in the
+run configuration list, then press **Shift+F10**. **Defold Build** only builds
+the project. These shared configurations are stored in `.run/`.
+
+`tools/defold.ps1` uses the installed Defold's bundled JDK and Bob builder,
+builds a debug version in `build/pycharm`, and launches the native-extension
+engine produced by Bob. The Defold editor does not need to be open. Close
+the game window to finish the run; build errors appear in PyCharm's console.
+The first native-extension build requires access to Defold's build service.
+
+The default installation is `../../Defold` relative to this project. For a
+different location, set `DEFOLD_HOME` or pass `-DefoldDirectory` to the script:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/defold.ps1 -Run
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/defold.ps1 -Run -DefoldDirectory D:\Defold\Defold
+```
+
 ## NavMesh in the editor
 
 Open `example/example.collection` or `example/level.navmesh` to see the navigation
@@ -21,7 +41,10 @@ from the game's native extension build. See [editor setup and rebuild details](d
 ## Runtime NavMesh debug overlay
 
 Build and run the example in Defold. The NavMesh wireframe is visible by
-default; press **F1** to hide or show it. Cyan triangle edges show the walkable
+default; press **F1** to hide or show it. Hold the **middle mouse button** and
+drag to orbit the camera around its initial ground-plane focus point. The
+distance stays fixed, and vertical rotation is limited to prevent flipping.
+Cyan triangle edges show the walkable
 surface, dark lines show polygon boundaries, and off-mesh links retain the
 upstream debug renderer's colors. The default Defold render script draws this
 overlay on top of the scene, so hidden parts can also be inspected.
